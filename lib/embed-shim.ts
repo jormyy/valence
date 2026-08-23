@@ -397,6 +397,7 @@ export function shim(
   try{
     window.aclib=window.aclib||{};
     window.aclib.runPop=function(){};
+    window.sandDetect=typeof window.sandDetect==="function" ? window.sandDetect : function(){};
   }catch(e){}
 
   var soundButton;
@@ -457,6 +458,7 @@ export function shim(
       if(!mediaHasDecodedAudio(media)) return;
       showSoundButton(media);
       media.__valenceReadyReported=true;
+      window.__valenceMediaWasReady=true;
       var message={
         source:"valence-player",
         type:"media-ready",
@@ -523,6 +525,22 @@ export function shim(
     mediaObserver.observe(document.documentElement,{childList:true,subtree:true});
     document.addEventListener("DOMContentLoaded",function(){ prepareMediaTree(document); },{once:true});
   }catch(e){}
+
+  // The WASM-backed Clappr player destroys its live MediaSource when its
+  // play/stop control pauses. A second click cannot rebuild that source. Reload
+  // only the isolated player document so the resolver obtains a fresh live URL.
+  document.addEventListener("click",function(event){
+    try{
+      var control=event.target && event.target.closest ? event.target.closest("[data-playstop],.player-poster") : null;
+      if(!control || !window.__wasm_player || window.__valenceMediaWasReady!==true) return;
+      var media=document.querySelector("video,audio");
+      if(!media || !media.paused || media.readyState!==0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      location.reload();
+    }catch(e){}
+  },true);
 
   try{
     window.P2PEngineHls=window.P2PEngineHls||function(){};
