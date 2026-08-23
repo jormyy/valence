@@ -1,12 +1,10 @@
 import { strict as assert } from "node:assert";
 import { AsyncTtlCache } from "../lib/async-ttl-cache";
-import { closeOnUpstreamFailure, shouldBufferMedia } from "../lib/media-body";
+import { closeOnUpstreamFailure, isEmptyLivePlaylist, shouldBufferMedia } from "../lib/media-body";
 import { readNdjson } from "../lib/ndjson";
 import { nextViableStream } from "../lib/stream-failover";
 import type { Stream } from "../lib/types";
 import { fetchWithValidatedRedirects } from "../lib/validated-redirect";
-import { GAME_BOOTSTRAP_TTL_MS, isGameBootstrapFresh, type GameBootstrap } from "../lib/game-bootstrap";
-import { todayInPT } from "../lib/datetime";
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -146,6 +144,18 @@ async function validateMediaBodies() {
   assert.equal(shouldBufferMedia(new URL("https://media.test/segment.ts"), "application/octet-stream"), true);
   assert.equal(shouldBufferMedia(new URL("https://media.test/chunk"), "video/iso.segment"), true);
   assert.equal(shouldBufferMedia(new URL("https://media.test/video.mp4"), "video/mp4"), false);
+  assert.equal(
+    isEmptyLivePlaylist("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXT-X-MEDIA-SEQUENCE:12\n"),
+    true,
+  );
+  assert.equal(
+    isEmptyLivePlaylist("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n"),
+    false,
+  );
+  assert.equal(
+    isEmptyLivePlaylist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nvariant.m3u8\n"),
+    false,
+  );
 
   const upstream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -212,28 +222,12 @@ function validateFailover() {
   );
 }
 
-function validateGameBootstrap() {
-  const now = Date.now();
-  const bootstrap: GameBootstrap = {
-    games: [],
-    leagueDisplay: [],
-    date: todayInPT(),
-    loadedAt: now,
-  };
-  assert.equal(isGameBootstrapFresh(bootstrap, now), true);
-  assert.equal(isGameBootstrapFresh(bootstrap, now + GAME_BOOTSTRAP_TTL_MS - 1), true);
-  assert.equal(isGameBootstrapFresh(bootstrap, now + GAME_BOOTSTRAP_TTL_MS), false);
-  assert.equal(isGameBootstrapFresh({ ...bootstrap, loadedAt: now + 1 }, now), false);
-  assert.equal(isGameBootstrapFresh({ ...bootstrap, date: "2000-01-01" }, now), false);
-}
-
 async function main() {
   await validateCache();
   await validateMediaBodies();
   await validateNdjson();
   await validateRedirects();
   validateFailover();
-  validateGameBootstrap();
   console.log("performance contracts: ok");
 }
 

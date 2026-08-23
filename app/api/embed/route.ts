@@ -171,12 +171,15 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050608;col
 video{width:100%;height:100%;object-fit:contain;background:#050608}
 .status{position:absolute;left:14px;bottom:14px;max-width:calc(100% - 28px);padding:7px 10px;border-radius:6px;background:rgba(5,6,8,.72);font-size:12px;line-height:1.35;color:#dbe4f0}
 .status[data-state="ready"]{display:none}
+.sound{position:absolute;right:14px;bottom:14px;z-index:2;border:1px solid rgba(255,255,255,.42);border-radius:6px;padding:9px 12px;background:rgba(5,6,8,.88);color:#fff;font:600 12px/1 system-ui,sans-serif;cursor:pointer}
+.sound[hidden]{display:none}
 </style>
 </head>
 <body>
 <div class="wrap">
 <video id="video" controls autoplay muted playsinline></video>
 <div id="status" class="status">Loading stream...</div>
+<button id="sound" class="sound" type="button" hidden>Turn on sound</button>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
 <script>
@@ -187,6 +190,15 @@ video{width:100%;height:100%;object-fit:contain;background:#050608}
   var PLAYER_TARGET=${JSON.stringify(playerTarget)};
   var video=document.getElementById("video");
   var status=document.getElementById("status");
+  var sound=document.getElementById("sound");
+  sound.addEventListener("click",function(){
+    video.defaultMuted=false;
+    video.muted=false;
+    video.volume=1;
+    video.removeAttribute("muted");
+    sound.hidden=true;
+    play();
+  });
   function setStatus(text,state){
     if(status){ status.textContent=text; if(state) status.setAttribute("data-state",state); }
   }
@@ -206,6 +218,31 @@ video{width:100%;height:100%;object-fit:contain;background:#050608}
       if(window.top && window.top!==window.parent) window.top.postMessage(message, MESSAGE_ORIGIN);
     }catch(e){}
   }
+  var readyReported=false;
+  function reportReady(){
+    try{
+      if(readyReported || video.readyState<2 || video.currentTime<=0 || !video.videoWidth || !video.videoHeight) return;
+      var hasAudio=(video.audioTracks && video.audioTracks.length>0)
+        || video.mozHasAudio===true
+        || (typeof video.webkitAudioDecodedByteCount==="number" && video.webkitAudioDecodedByteCount>0);
+      if(!hasAudio) return;
+      readyReported=true;
+      if(video.muted) sound.hidden=false;
+      var message={
+        source:"valence-player",
+        type:"media-ready",
+        target:PLAYER_TARGET,
+        embedTarget:PLAYER_TARGET,
+        width:video.videoWidth,
+        height:video.videoHeight
+      };
+      window.parent.postMessage(message,MESSAGE_ORIGIN);
+      if(window.top && window.top!==window.parent) window.top.postMessage(message,MESSAGE_ORIGIN);
+    }catch(e){}
+  }
+  video.addEventListener("playing",reportReady);
+  video.addEventListener("timeupdate",reportReady);
+  video.addEventListener("loadeddata",reportReady);
   function play(){
     try{
       var promise=video.play();

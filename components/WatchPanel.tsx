@@ -33,6 +33,7 @@ function WatchPanel({
 }: Props) {
   const [activeUrl, setActiveUrl] = useState<string | null>(null);
   const [failedStreams, setFailedStreams] = useState<Set<string>>(() => new Set());
+  const [readyStreams, setReadyStreams] = useState<Set<string>>(() => new Set());
   const [tab, setTab] = useState<"info" | "stats">("info");
   const [fullscreenFallback, setFullscreenFallback] = useState(false);
   const playerRef = useRef<HTMLDivElement>(null);
@@ -59,6 +60,7 @@ function WatchPanel({
   useEffect(() => {
     setActiveUrl(null);
     setFailedStreams(new Set());
+    setReadyStreams(new Set());
     setTab("info");
     setFullscreenFallback(false);
   }, [game.id]);
@@ -101,15 +103,31 @@ function WatchPanel({
       if (
         !data ||
         data.source !== "valence-player" ||
-        data.type !== "media-error" ||
         data.target !== current.url
       ) {
         return;
       }
 
+      if (data.type === "media-ready") {
+        setReadyStreams((ready) => {
+          if (ready.has(current.url)) return ready;
+          const next = new Set(ready);
+          next.add(current.url);
+          return next;
+        });
+        return;
+      }
+      if (data.type !== "media-error") return;
+
       const failed = new Set(failedStreams);
       failed.add(current.url);
       setFailedStreams(failed);
+      setReadyStreams((ready) => {
+        if (!ready.has(current.url)) return ready;
+        const next = new Set(ready);
+        next.delete(current.url);
+        return next;
+      });
 
       const next = nextViableStream(streams, activeStream, failed);
       if (next !== -1) setActiveUrl(streams[next].url);
@@ -162,6 +180,7 @@ function WatchPanel({
     : stream?.health;
   const currentCandidate = streams[activeStream];
   const currentHealth = streamHealthAt(currentCandidate);
+  const currentReady = currentCandidate ? readyStreams.has(currentCandidate.url) : false;
   const current = currentCandidate && currentHealth !== "offline" ? currentCandidate : undefined;
   const onlineStreams = streams.filter((stream) => streamHealthAt(stream) === "online").length;
   const checkedStreams = streams.filter((stream) => {
@@ -169,10 +188,13 @@ function WatchPanel({
     return health === "online" || health === "offline";
   }).length;
   const playableStreams = streams.filter((stream) => streamHealthAt(stream) !== "offline").length;
-  const streamsText = checkedStreams > 0
-    ? checkedStreams === streams.length
-      ? `${onlineStreams}/${streams.length} working`
-      : `${onlineStreams}/${checkedStreams} checked`
+  const readyStreamCount = streams.filter((stream) => readyStreams.has(stream.url)).length;
+  const streamsText = readyStreamCount > 0
+    ? `${readyStreamCount}/${streams.length} playing`
+    : checkedStreams > 0
+      ? checkedStreams === streams.length
+        ? `${onlineStreams}/${streams.length} reachable`
+        : `${onlineStreams}/${checkedStreams} checked`
     : `${streams.length} available`;
 
   return (
@@ -211,8 +233,8 @@ function WatchPanel({
           {s === "pre" && <span>STARTS {formatTimePT(game.startTime)}</span>}
           {s === "post" && <span>FINAL</span>}
           {currentHealth && (
-            <span className={`player-health ${currentHealth}`}>
-              {currentHealth === "online" ? "OK" : "DOWN"}
+            <span className={`player-health ${currentReady ? "online" : currentHealth}`}>
+              {currentReady ? "PLAYING" : currentHealth === "online" ? "CHECKED" : "DOWN"}
             </span>
           )}
           <span className="spacer" />
@@ -238,8 +260,10 @@ function WatchPanel({
           const health = streamHealthAt(st);
           const title = failedStreams.has(st.url)
             ? "Stream failed during playback"
+            : readyStreams.has(st.url)
+              ? "Video and audio are playing"
             : health === "online"
-              ? "Stream checked OK"
+              ? "Stream endpoint is reachable"
               : health === "offline"
                 ? "Stream check failed"
                 : undefined;
@@ -263,7 +287,7 @@ function WatchPanel({
               {st.language && <span className="q">· {st.language}</span>}
               {health && (
                 <span className="stream-health">
-                  {health === "online" ? "OK" : "DOWN"}
+                  {readyStreams.has(st.url) ? "PLAYING" : health === "online" ? "CHECKED" : "DOWN"}
                 </span>
               )}
             </button>

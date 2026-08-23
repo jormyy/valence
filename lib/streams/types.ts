@@ -50,3 +50,7 @@ export interface Provider {
 export interface StreamProviderOptions {
   readonly signal?: AbortSignal;
 }
+
+export interface StreamDiscoveryOptions extends StreamProviderOptions {
+  readonly onProgress?: (streams: Stream[]) => void;
+}

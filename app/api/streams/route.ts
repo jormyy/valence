@@ -41,9 +41,17 @@ function progressiveStreams(game: StreamLookup, signal: AbortSignal): Response {
       };
 
       try {
-        const discovered = await discoverStreams(game, { signal: workSignal });
+        const discovered = await discoverStreams(game, {
+          signal: workSignal,
+          onProgress(streams) {
+            send({
+              type: "discovery",
+              streams,
+              discoveryMs: performance.now() - startedAt,
+            });
+          },
+        });
         const discoveryMs = performance.now() - startedAt;
-        send({ type: "discovery", streams: discovered, discoveryMs });
 
         const streams = await rankDiscoveredStreams(discovered, { signal: workSignal });
         send({

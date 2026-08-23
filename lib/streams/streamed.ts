@@ -124,6 +124,7 @@ export const streamed: Provider = {
       { hostname: "embedindia.st", bootstrapStrategy: "wasm-gasm" },
     ],
     mediaHosts: [
+      { hostname: "data.benjaminnetanyahu.workers.dev", pathPrefix: "/p/" },
       { hostname: "strmd.st", includeSubdomains: true },
       { hostname: "tiktokcdn.com", includeSubdomains: true, pathPrefix: "/obj/" },
     ],

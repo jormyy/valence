@@ -18,10 +18,13 @@ import {
 } from "../lib/embed-shim";
 import { autoBootstrap } from "../lib/embed-bootstrap";
 import { probeStreamHealth, rankStreamsByHealth } from "../lib/streams/health";
+import { discoverProviderStreams } from "../lib/streams";
 import { buildGameMatcher } from "../lib/streams/match";
+import type { Provider } from "../lib/streams/types";
 import {
   MEDIA_HOST_RULES,
   PLAYER_SCRIPT_HOSTS,
+  isAllowedMediaUrl,
   isAllowedPlayerScriptUrl,
   playerScriptHostsCsp,
 } from "../lib/streams/providers";
@@ -133,6 +136,35 @@ async function main() {
     "short title tokens must not match inside another team name",
   );
 
+  const slowStreams = deferred<Stream[]>();
+  const firstDiscovery = deferred<Stream[]>();
+  const provider = (name: string, getStreams: Provider["getStreams"]): Provider => ({
+    name,
+    capabilities: { embedHosts: [] },
+    getStreams,
+    async getCounts() { return new Map(); },
+  });
+  const discovery = discoverProviderStreams([
+    provider("slow", () => slowStreams.promise),
+    provider("fast", async () => [stream(`${base}/good-b`, "fast")]),
+  ], {
+    id: "progressive-match",
+    league: "mlb",
+    homeTeam: { name: "Home", abbreviation: "HOM" },
+    awayTeam: { name: "Away", abbreviation: "AWY" },
+  }, {
+    onProgress(streams) {
+      if (streams.length > 0) firstDiscovery.resolve(streams);
+    },
+  });
+  const early = await Promise.race([
+    firstDiscovery.promise,
+    delay(100).then(() => { throw new Error("fast stream was blocked by a slow provider"); }),
+  ]);
+  assert.equal(early[0]?.provider, "fast");
+  slowStreams.resolve([stream(`${base}/good-a`, "slow")]);
+  assert.deepEqual((await discovery).map((item) => item.provider), ["slow", "fast"]);
+
   assert.equal(
     decodeEsportexPlayerId(new URL("https://streams.esportex.site/player#ZWhkLzcx")),
     "ehd/71",
@@ -148,6 +180,16 @@ async function main() {
       && rule.pathPrefix === "/secure/"
     ),
     "EmbedIndia PPV HLS host should be proxied",
+  );
+  assert.equal(
+    isAllowedMediaUrl(new URL("https://data.benjaminnetanyahu.workers.dev/p/live-segment")),
+    true,
+    "EmbedIndia live segments should pass through the media proxy",
+  );
+  assert.equal(
+    isAllowedMediaUrl(new URL("https://data.benjaminnetanyahu.workers.dev/admin")),
+    false,
+    "the live segment allowlist must stay path-scoped",
   );
   assert.ok(PLAYER_SCRIPT_HOSTS.has("assets.embedindia.st"));
   assert.equal(isAllowedPlayerScriptUrl(new URL("https://assets.embedindia.st/js/player.js")), true);
@@ -238,6 +280,30 @@ async function main() {
       new URL("https://embedindia.st/embed/nba/date/game"),
     ),
     /next\.base=APP_ORIGIN\+next\.base\.slice\(jwpPath\)/,
+  );
+  assert.match(
+    shim(
+      "http://127.0.0.1:3000",
+      new URL("https://embedindia.st/embed/nba/date/game"),
+    ),
+    /function prepareMediaElement\(media\)/,
+    "provider video should prepare muted autoplay before media becomes ready",
+  );
+  assert.match(
+    shim(
+      "http://127.0.0.1:3000",
+      new URL("https://embedindia.st/embed/nba/date/game"),
+    ),
+    /type:"media-ready"/,
+    "the player should report decoded video and audio",
+  );
+  assert.match(
+    shim(
+      "http://127.0.0.1:3000",
+      new URL("https://embedindia.st/embed/nba/date/game"),
+    ),
+    /Turn on sound/,
+    "muted autoplay should expose one-click audio",
   );
 
   const esportexData = JSON.stringify({

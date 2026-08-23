@@ -399,6 +399,131 @@ export function shim(
     window.aclib.runPop=function(){};
   }catch(e){}
 
+  var soundButton;
+  function removeSoundButton(){
+    try{
+      if(soundButton && soundButton.parentNode) soundButton.parentNode.removeChild(soundButton);
+      soundButton=undefined;
+    }catch(e){}
+  }
+  function turnOnSound(event){
+    try{
+      if(event){ event.preventDefault(); event.stopPropagation(); event.stopImmediatePropagation(); }
+      if(typeof window.jwplayer==="function"){
+        var player=window.jwplayer();
+        if(player && typeof player.setMute==="function") player.setMute(false);
+        if(player && typeof player.setVolume==="function") player.setVolume(100);
+      }
+      var media=document.querySelectorAll("video,audio");
+      for(var i=0;i<media.length;i++){
+        media[i].defaultMuted=false;
+        media[i].muted=false;
+        media[i].volume=1;
+        media[i].removeAttribute("muted");
+        try{
+          var promise=media[i].play();
+          if(promise && typeof promise.catch==="function") promise.catch(function(){});
+        }catch(e){}
+      }
+      removeSoundButton();
+    }catch(e){}
+  }
+  function showSoundButton(media){
+    try{
+      if(!media || !media.muted || soundButton) return;
+      soundButton=document.createElement("button");
+      soundButton.type="button";
+      soundButton.textContent="Turn on sound";
+      soundButton.setAttribute("aria-label","Turn on sound");
+      soundButton.style.cssText="position:fixed;right:14px;bottom:14px;z-index:2147483647;border:1px solid rgba(255,255,255,.42);border-radius:6px;padding:9px 12px;background:rgba(5,6,8,.88);color:#fff;font:600 12px/1 system-ui,sans-serif;cursor:pointer";
+      soundButton.addEventListener("click",turnOnSound,true);
+      (document.body||document.documentElement).appendChild(soundButton);
+    }catch(e){}
+  }
+
+  function mediaHasDecodedAudio(media){
+    try{
+      if(String(media.tagName||"").toLowerCase()==="audio") return true;
+      if(media.audioTracks && media.audioTracks.length>0) return true;
+      if(media.mozHasAudio===true) return true;
+      return typeof media.webkitAudioDecodedByteCount==="number" && media.webkitAudioDecodedByteCount>0;
+    }catch(e){ return false; }
+  }
+  function reportMediaReady(media){
+    try{
+      if(!media || media.__valenceReadyReported || media.readyState<2 || media.currentTime<=0) return;
+      var isVideo=String(media.tagName||"").toLowerCase()==="video";
+      if(isVideo && (!media.videoWidth || !media.videoHeight)) return;
+      if(!mediaHasDecodedAudio(media)) return;
+      showSoundButton(media);
+      media.__valenceReadyReported=true;
+      var message={
+        source:"valence-player",
+        type:"media-ready",
+        target:PLAYER_TARGET,
+        embedTarget:EMBED_TARGET,
+        width:isVideo ? media.videoWidth : 0,
+        height:isVideo ? media.videoHeight : 0
+      };
+      window.parent.postMessage(message,MESSAGE_ORIGIN);
+      if(window.top && window.top!==window.parent) window.top.postMessage(message,MESSAGE_ORIGIN);
+    }catch(e){}
+  }
+
+  function prepareMediaElement(media){
+    try{
+      if(!media || media.__valenceAutoplayPrepared) return;
+      media.__valenceAutoplayPrepared=true;
+      media.autoplay=true;
+      media.defaultMuted=true;
+      media.muted=true;
+      media.setAttribute("autoplay","");
+      media.setAttribute("muted","");
+      media.setAttribute("playsinline","");
+      var started=false;
+      function startMuted(){
+        if(started) return;
+        if(!media.paused){ started=true; return; }
+        media.muted=true;
+        try{
+          var promise=media.play();
+          if(promise && typeof promise.then==="function"){
+            promise.then(function(){ started=true; },function(){});
+          }
+        }catch(e){}
+      }
+      media.addEventListener("loadedmetadata",startMuted);
+      media.addEventListener("canplay",startMuted);
+      media.addEventListener("durationchange",startMuted);
+      media.addEventListener("playing",function(){ reportMediaReady(media); });
+      media.addEventListener("timeupdate",function(){ reportMediaReady(media); });
+      media.addEventListener("loadeddata",function(){ reportMediaReady(media); });
+      window.setTimeout(startMuted,0);
+    }catch(e){}
+  }
+  function prepareMediaTree(root){
+    try{
+      if(!root) return;
+      var tag=String(root.tagName||"").toLowerCase();
+      if(tag==="video" || tag==="audio") prepareMediaElement(root);
+      if(root.querySelectorAll){
+        var media=root.querySelectorAll("video,audio");
+        for(var i=0;i<media.length;i++) prepareMediaElement(media[i]);
+      }
+    }catch(e){}
+  }
+  try{
+    prepareMediaTree(document);
+    var mediaObserver=new MutationObserver(function(records){
+      for(var i=0;i<records.length;i++){
+        var added=records[i].addedNodes||[];
+        for(var j=0;j<added.length;j++) prepareMediaTree(added[j]);
+      }
+    });
+    mediaObserver.observe(document.documentElement,{childList:true,subtree:true});
+    document.addEventListener("DOMContentLoaded",function(){ prepareMediaTree(document); },{once:true});
+  }catch(e){}
+
   try{
     window.P2PEngineHls=window.P2PEngineHls||function(){};
     window.P2PEngineHls.tryRegisterServiceWorker=window.P2PEngineHls.tryRegisterServiceWorker||function(){

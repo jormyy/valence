@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import { isAllowedEmbedUrl, isAllowedMediaUrl, originFromEmbedReferer } from "@/lib/streams/providers";
 import { PROXY_FETCH_TIMEOUT_MS, fetchWithTimeout } from "@/lib/upstream";
 import { publicRequestOrigin } from "@/lib/request-origin";
-import { closeOnUpstreamFailure, shouldBufferMedia } from "@/lib/media-body";
+import { closeOnUpstreamFailure, isEmptyLivePlaylist, shouldBufferMedia } from "@/lib/media-body";
 import { fetchWithValidatedRedirects } from "@/lib/validated-redirect";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,28 @@ const CURL_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 const CURL_STATUS_MARKER = "\n__VALENCE_CURL_STATUS__:";
 const CURL_REDIRECT_MARKER = "\n__VALENCE_CURL_REDIRECT__:";
 const UPSTREAM_URL_HEADER = "x-valence-upstream-url";
+const EMPTY_PLAYLIST_RETRIES = 8;
+const EMPTY_PLAYLIST_RETRY_MS = 250;
+
+function startupRetryDelay(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("media request aborted"));
+      return;
+    }
+    const timer = setTimeout(done, EMPTY_PLAYLIST_RETRY_MS);
+    function done() {
+      signal.removeEventListener("abort", abort);
+      resolve();
+    }
+    function abort() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", abort);
+      reject(new Error("media request aborted"));
+    }
+    signal.addEventListener("abort", abort, { once: true });
+  });
+}
 
 function corsHeaders(request: Request): Headers {
   return new Headers({
@@ -480,6 +502,26 @@ async function proxyMedia(request: Request, includeBody: boolean) {
       text = await upstream.text();
     } catch {
       return corsResponse(request, "upstream body failed", { status: 502 });
+    }
+    for (let attempt = 0; isEmptyLivePlaylist(text) && attempt < EMPTY_PLAYLIST_RETRIES; attempt += 1) {
+      try {
+        await startupRetryDelay(request.signal);
+        const retry = await fetchMedia(target, request, refererOrigin, goat);
+        if (!retry.ok) {
+          await retry.body?.cancel().catch(() => undefined);
+          continue;
+        }
+        upstream = retry;
+        text = await retry.text();
+      } catch {
+        if (request.signal.aborted) return corsResponse(request, null, { status: 499 });
+      }
+    }
+    if (isEmptyLivePlaylist(text)) {
+      return corsResponse(request, "live playlist has no media", {
+        status: 503,
+        headers: { "retry-after": "1" },
+      });
     }
     const playlist = rewritePlaylist(text, playlistBaseUrl(upstream, target), appOrigin, refererOrigin, goat);
     responseHeaders.set("content-length", String(new TextEncoder().encode(playlist).length));

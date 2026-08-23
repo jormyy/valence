@@ -13,16 +13,10 @@ import LiveTicker from "@/components/LiveTicker";
 import WatchPanel from "@/components/WatchPanel";
 import type { LeagueDisplay, LeagueDisplayMap } from "@/lib/registry";
 import { readNdjson } from "@/lib/ndjson";
-import {
-  GAME_BOOTSTRAP_TTL_MS,
-  isGameBootstrapFresh,
-  type GameBootstrap,
-} from "@/lib/game-bootstrap";
 
 interface Props {
   initialGames: GameWithStreams[];
   initialLeagueDisplay: LeagueDisplay[];
-  bootstrap: GameBootstrap | null;
 }
 
 function ptCalendarDate(): { y: number; m: number; d: number } {
@@ -76,16 +70,20 @@ function hasStreamBadge(game: GameWithStreams): boolean {
   return (game.streamCount ?? 0) > 0;
 }
 
-function initialDesktopGame(games: readonly GameWithStreams[]): GameWithStreams | undefined {
-  return games.find((g) => g.status === "in" && hasStreamBadge(g))
-    ?? games.find((g) => g.status === "pre" && hasStreamBadge(g))
-    ?? games.find(hasStreamBadge)
-    ?? games.find((g) => g.status === "in")
-    ?? games.find((g) => g.status === "pre")
-    ?? games[0];
+function initialDesktopGame(
+  games: readonly GameWithStreams[],
+  excluded: ReadonlySet<string> = new Set(),
+): GameWithStreams | undefined {
+  const candidates = games.filter((game) => !excluded.has(game.id));
+  return candidates.find((g) => g.status === "in" && hasStreamBadge(g))
+    ?? candidates.find((g) => g.status === "pre" && hasStreamBadge(g))
+    ?? candidates.find(hasStreamBadge)
+    ?? candidates.find((g) => g.status === "in")
+    ?? candidates.find((g) => g.status === "pre")
+    ?? candidates[0];
 }
 
-export default function App({ initialGames, initialLeagueDisplay, bootstrap }: Props) {
+export default function App({ initialGames, initialLeagueDisplay }: Props) {
   const [search, setSearch] = useState("");
   const [dateIdx, setDateIdx] = useState(1);
   const [activeSport, setActiveSport] = useState<SportScope>("all");
@@ -105,8 +103,7 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
   const [autoStreamsEnabled, setAutoStreamsEnabled] = useState(false);
   const [manualGame, setManualGame] = useState<GameWithStreams | null>(null);
   const hasCompleteDisplay = useRef(initialGames.length > 0);
-  const freshScheduleReceived = useRef(initialGames.length > 0);
-  const manualGameRef = useRef<GameWithStreams | null>(null);
+  const autoStreamAttempts = useRef<Set<string>>(new Set());
   const activeGameId = activeSelection.id;
   const displayedActiveGameId = activeSelection.automatic && !autoStreamsEnabled
     ? null
@@ -145,21 +142,19 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
   const dateLabels = useMemo(makeDateLabels, [dateInPT(now)]);
 
   useEffect(() => {
+    autoStreamAttempts.current.clear();
     if (dateIdx === 1) {
       hasCompleteDisplay.current = initialGames.length > 0;
-      freshScheduleReceived.current = initialGames.length > 0;
       setFetchedGames(null);
       setFetchedLeagueDisplay(null);
       setDateLoading(initialGames.length === 0);
       setSchedulePartial(false);
       setScheduleUnavailable(false);
       setActiveSelection({ id: null, automatic: true, settled: false });
-      manualGameRef.current = null;
       setManualGame(null);
       return;
     }
     hasCompleteDisplay.current = false;
-    freshScheduleReceived.current = false;
     const controller = new AbortController();
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
     setFetchedGames(null);
@@ -168,7 +163,6 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
     setSchedulePartial(false);
     setScheduleUnavailable(false);
     setActiveSelection({ id: null, automatic: false, settled: true });
-    manualGameRef.current = null;
     setManualGame(null);
     setStatusFilter("all");
     async function load(attempt: number) {
@@ -243,39 +237,6 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
     };
   }, [dateIdx]);
 
-  useEffect(() => {
-    if (dateIdx !== 1 || !bootstrap || !isGameBootstrapFresh(bootstrap)) return;
-    hasCompleteDisplay.current = true;
-    freshScheduleReceived.current = false;
-    setFetchedGames(bootstrap.games);
-    setFetchedLeagueDisplay(bootstrap.leagueDisplay);
-    setDateLoading(true);
-    setSchedulePartial(false);
-    setScheduleUnavailable(false);
-    setActiveSelection({
-      id: initialDesktopGame(bootstrap.games)?.id ?? null,
-      automatic: true,
-      settled: false,
-    });
-    const expiresIn = Math.max(0, bootstrap.loadedAt + GAME_BOOTSTRAP_TTL_MS - Date.now());
-    const expiryTimer = setTimeout(() => {
-      if (freshScheduleReceived.current) return;
-      hasCompleteDisplay.current = false;
-      setFetchedGames([]);
-      setFetchedLeagueDisplay((current) => {
-        const retainedLeague = manualGameRef.current?.league;
-        return retainedLeague ? (current ?? []).filter((league) => league.id === retainedLeague) : [];
-      });
-      setDateLoading(false);
-      setSchedulePartial(false);
-      setScheduleUnavailable(true);
-      setActiveSelection((selection) => selection.automatic
-        ? { id: null, automatic: true, settled: false }
-        : selection);
-    }, expiresIn);
-    return () => clearTimeout(expiryTimer);
-  }, [bootstrap, dateIdx]);
-
   const rawGames = fetchedGames ?? initialGames;
   const leagueDisplay = fetchedGames === null
     ? initialLeagueDisplay
@@ -329,7 +290,6 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
         const countedSchedule = phase === "complete" && !partial;
         if (authoritativeSchedule) {
           hasCompleteDisplay.current = true;
-          freshScheduleReceived.current = true;
         }
         setFetchedGames(data.games);
         setFetchedLeagueDisplay(data.leagueDisplay ?? []);
@@ -340,7 +300,8 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
         setActiveSelection((selection) => {
           if (!selection.automatic) return selection;
           const retained = data.games.find((game) => game.id === selection.id);
-          if (retained && !countedSchedule) return { ...selection, settled: false };
+          if (retained) return { ...selection, settled: countedSchedule };
+          if (selection.id === null && selection.settled && countedSchedule) return selection;
           return {
             id: initialDesktopGame(data.games)?.id ?? null,
             automatic: true,
@@ -410,12 +371,10 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
   );
   const pickGame = useCallback((id: string) => {
     const game = games.find((candidate) => candidate.id === id) ?? null;
-    manualGameRef.current = game;
     setManualGame(game);
     setActiveSelection({ id, automatic: false, settled: true });
   }, [games]);
   const closeWatch = useCallback(() => {
-    manualGameRef.current = null;
     setManualGame(null);
     setActiveSelection({ id: null, automatic: false, settled: true });
   }, []);
@@ -426,6 +385,38 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
   const activeStreams = streamState.gameId === watchGame?.id ? streamState.streams : NO_STREAMS;
   const activeStreamsLoading = watchGame !== null
     && (!activeSelection.settled || streamState.gameId !== watchGame.id || streamState.loading);
+
+  useEffect(() => {
+    if (
+      !autoStreamsEnabled
+      || !activeSelection.automatic
+      || !activeSelection.settled
+      || !watchGame
+      || streamState.gameId !== watchGame.id
+      || streamState.loading
+      || streamState.streams.length > 0
+    ) {
+      return;
+    }
+
+    autoStreamAttempts.current.add(watchGame.id);
+    const next = initialDesktopGame(
+      games.filter(hasStreamBadge),
+      autoStreamAttempts.current,
+    );
+    setActiveSelection((selection) => selection.id === watchGame.id
+      ? { id: next?.id ?? null, automatic: true, settled: true }
+      : selection);
+  }, [
+    activeSelection.automatic,
+    activeSelection.settled,
+    autoStreamsEnabled,
+    games,
+    streamState.gameId,
+    streamState.loading,
+    streamState.streams.length,
+    watchGame,
+  ]);
   const statusTabs: { id: StatusFilter; label: string; count: number; live: boolean }[] = [
     { id: "all", label: "All", count: counts.total, live: false },
     { id: "live", label: "Live", count: counts.live, live: true },

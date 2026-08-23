@@ -130,6 +130,7 @@ export const embedsportex: Provider = {
     ],
     mediaHosts: [
       { hostname: "indianservers.st", includeSubdomains: true, pathPrefix: "/secure/" },
+      { hostname: "data.benjaminnetanyahu.workers.dev", pathPrefix: "/p/" },
       { hostname: "zohanayaan.com", includeSubdomains: true, pathPrefix: "/hls/" },
     ],
     playerScriptHosts: ["assets.embedindia.st"],

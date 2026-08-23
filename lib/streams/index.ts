@@ -1,6 +1,12 @@
 import type { Game, GameWithStreams, Stream } from "../types";
 import { normalizeDate, todayInPT, dayNumber } from "../datetime";
-import type { StreamCountMap, StreamLookup, StreamProviderOptions } from "./types";
+import type {
+  Provider,
+  StreamCountMap,
+  StreamDiscoveryOptions,
+  StreamLookup,
+  StreamProviderOptions,
+} from "./types";
 import { PROVIDERS } from "./providers";
 import { rankStreamsByHealth } from "./health";
 
@@ -20,29 +26,54 @@ function labelStreams(streams: readonly Stream[]): Stream[] {
   }));
 }
 
-export async function discoverStreams(
-  game: StreamLookup,
-  options?: StreamProviderOptions,
-): Promise<Stream[]> {
-  const groups = await Promise.all(
-    PROVIDERS.map((p) => safe(() => p.getStreams(game, options), [])),
-  );
-
-  // Pool every provider's streams into one list, deduped by embed URL. Health is checked
-  // globally so every sport/provider gets reachable sources before dead mirrors.
+function collectProviderStreams(
+  providers: readonly Provider[],
+  groups: readonly (readonly Stream[] | undefined)[],
+): Stream[] {
   const out: Stream[] = [];
   const seen = new Set<string>();
   for (let providerIndex = 0; providerIndex < groups.length; providerIndex += 1) {
-    const group = groups[providerIndex];
-    const provider = PROVIDERS[providerIndex];
-    for (const s of group) {
-      if (!s.url || seen.has(s.url)) continue;
-      seen.add(s.url);
-      out.push({ ...s, provider: provider.name });
+    const group = groups[providerIndex] ?? [];
+    const provider = providers[providerIndex];
+    for (const item of group) {
+      if (!item.url || seen.has(item.url)) continue;
+      seen.add(item.url);
+      out.push({ ...item, provider: provider.name });
     }
   }
-
   return labelStreams(out);
+}
+
+export async function discoverProviderStreams(
+  providers: readonly Provider[],
+  game: StreamLookup,
+  options?: StreamDiscoveryOptions,
+): Promise<Stream[]> {
+  const groups = new Array<Stream[] | undefined>(providers.length);
+  let lastUrls = "";
+  await Promise.all(providers.map(async (provider, index) => {
+    groups[index] = await safe(() => provider.getStreams(game, options), []);
+    if (!options?.onProgress) return;
+
+    const streams = collectProviderStreams(providers, groups);
+    const urls = streams.map((stream) => stream.url).join("\n");
+    if (streams.length === 0 || urls === lastUrls) return;
+    lastUrls = urls;
+    try {
+      options.onProgress(streams);
+    } catch {
+      // A disconnected progressive response must not stop provider discovery.
+    }
+  }));
+
+  return collectProviderStreams(providers, groups);
+}
+
+export async function discoverStreams(
+  game: StreamLookup,
+  options?: StreamDiscoveryOptions,
+): Promise<Stream[]> {
+  return discoverProviderStreams(PROVIDERS, game, options);
 }
 
 export async function rankDiscoveredStreams(
