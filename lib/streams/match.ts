@@ -34,16 +34,19 @@ function escapeRegExp(value: string): string {
 
 // Builds a test for one team, precomputing its slug, significant words, and an
 // optional abbreviation word-boundary regex. `haystack` must already be lowercased.
-function teamTest(name: string, abbreviation?: string): (haystack: string) => boolean {
+function teamTest(
+  name: string,
+  abbreviation?: string,
+): (haystack: string, haystackWords: ReadonlySet<string>) => boolean {
   const teamSlug = slug(name);
   const teamWords = words(name);
   const abbr = abbreviation && abbreviation.length > 1 ? abbreviation.toLowerCase() : "";
   const abbrRegex = abbr ? new RegExp(`(^|[^a-z0-9])${escapeRegExp(abbr)}([^a-z0-9]|$)`) : null;
 
-  return (haystack: string): boolean => {
+  return (haystack: string, haystackWords: ReadonlySet<string>): boolean => {
     if (haystack.includes(teamSlug)) return true;
     if (abbrRegex && abbrRegex.test(haystack)) return true;
-    return teamWords.length > 0 && teamWords.every((w) => haystack.includes(w));
+    return teamWords.length > 0 && teamWords.every((word) => haystackWords.has(word));
   };
 }
 
@@ -75,13 +78,14 @@ function createMatcher(game: StreamLookup): GameMatcher {
   const awayTest = teamTest(game.awayTeam.name, game.awayTeam.abbreviation);
   const titleWordSets = [game.eventName, game.shortName]
     .map((title) => [...new Set(words(title ?? ""))])
-    .filter((set) => set.length > 0);
+    .filter((set) => set.length > 1);
 
   return {
     test(text: string): boolean {
       const haystack = text.toLowerCase();
-      if (homeTest(haystack) && awayTest(haystack)) return true;
-      return titleWordSets.some((set) => set.every((word) => haystack.includes(word)));
+      const haystackWords = new Set(words(haystack));
+      if (homeTest(haystack, haystackWords) && awayTest(haystack, haystackWords)) return true;
+      return titleWordSets.some((set) => set.every((word) => haystackWords.has(word)));
     },
   };
 }

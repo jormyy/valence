@@ -18,6 +18,7 @@ import {
 } from "../lib/embed-shim";
 import { autoBootstrap } from "../lib/embed-bootstrap";
 import { probeStreamHealth, rankStreamsByHealth } from "../lib/streams/health";
+import { buildGameMatcher } from "../lib/streams/match";
 import {
   MEDIA_HOST_RULES,
   PLAYER_SCRIPT_HOSTS,
@@ -106,6 +107,31 @@ async function main() {
   const port = await listen();
   const base = `http://127.0.0.1:${port}`;
   const options = { allowEmbedUrl: () => true };
+
+  assert.equal(
+    buildGameMatcher({
+      id: "wnba-match",
+      league: "wnba",
+      eventName: "Las Vegas Aces at Toronto Tempo",
+      shortName: "LV @ TOR",
+      homeTeam: { name: "Toronto Tempo", abbreviation: "TOR" },
+      awayTeam: { name: "Las Vegas Aces", abbreviation: "LV" },
+    }).test("Seattle Storm vs Dallas Wings"),
+    false,
+    "short title tokens must not match inside another team name",
+  );
+  assert.equal(
+    buildGameMatcher({
+      id: "ncaa-match",
+      league: "usa.ncaa.m.1",
+      eventName: "Evansville at Indiana",
+      shortName: "EVAN @ IU",
+      homeTeam: { name: "Indiana", abbreviation: "IU" },
+      awayTeam: { name: "Evansville", abbreviation: "EVAN" },
+    }).test("Osasuna vs Levante"),
+    false,
+    "short title tokens must not match inside another team name",
+  );
 
   assert.equal(
     decodeEsportexPlayerId(new URL("https://streams.esportex.site/player#ZWhkLzcx")),
