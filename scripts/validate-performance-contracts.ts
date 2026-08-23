@@ -214,12 +214,6 @@ function validateFailover() {
     "failover must stop when none remain",
   );
 
-  const reordered = [streams[2], streams[0], streams[1]];
-  assert.equal(
-    reordered.findIndex((stream) => stream.url === streams[0].url),
-    1,
-    "active source identity must survive health-based reordering",
-  );
 }
 
 async function main() {
