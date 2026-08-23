@@ -72,6 +72,16 @@ function WatchPanel({
   }, [activeUrl, effectiveActiveUrl]);
 
   useEffect(() => {
+    if (!activeUrl) return;
+    setReadyStreams((ready) => {
+      if (!ready.has(activeUrl)) return ready;
+      const next = new Set(ready);
+      next.delete(activeUrl);
+      return next;
+    });
+  }, [activeUrl]);
+
+  useEffect(() => {
     function syncNativeFullscreen() {
       const doc = document as Document & { webkitFullscreenElement?: Element | null };
       if (!document.fullscreenElement && !doc.webkitFullscreenElement) {
