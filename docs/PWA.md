@@ -26,13 +26,41 @@ Valence can be installed like a native app. Install prompts only appear over **H
   button. Streams themselves require a connection.
 - Game data is always fetched fresh from the network when online — the cache
   is only a fallback.
+- Streams, player documents, and media segments always require a network connection.
+
+## Cache behavior
+
+| Request | Strategy | Offline result |
+|---|---|---|
+| Page navigation | Network first | The last page or `offline.html` loads. |
+| `/api/games` | Network first | A matching cached response loads. |
+| Hashed build assets | Cache first | A previously loaded asset loads. |
+| Icons and fonts | Cache first | A previously loaded file loads. |
+| Streams and media | Network only | Playback stops without a connection. |
+
+The game cache keeps at most six responses.
+
+The service worker ignores cross-origin requests.
+
+Reconnection restores network-first schedule refreshes and live playback.
 
 ## Updating
 
-The service worker (`public/sw.js`) takes over immediately on deploy
-(`skipWaiting`). Hashed build assets get new URLs each deploy, so users pick
-up new code on their next page load. If caching behavior itself changes, bump
-the `VERSION` constant in `sw.js` — old caches are deleted on activate.
+The service worker (`public/sw.js`) calls `skipWaiting` after installation.
+
+It calls `clients.claim` after activation.
+
+Hashed build assets receive new URLs on each build.
+
+Users receive new application code on the next page load.
+
+Change `VERSION` when the cache strategy changes.
+
+Activation deletes caches from older versions.
+
+Only production builds register the worker.
+
+This PWA requires no Vercel configuration change.
 
 ## Developing
 

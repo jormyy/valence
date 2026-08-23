@@ -16,18 +16,22 @@ npx tsc --noEmit              # type check
 
 ### Player origin
 
-Provider documents must run on a dedicated origin so their retained-origin iframe
-can use storage/native HLS without sharing the app's DOM or storage. Local development
-uses `player.localhost` automatically. Production must provision a second hostname to
-the same deployment and configure the pair explicitly:
+Local development uses `player.localhost` automatically.
+
+Production can use a separate player origin when both values already exist:
 
 ```bash
 VALENCE_APP_ORIGIN=https://valence.example
 VALENCE_PLAYER_ORIGIN=https://player.valence.example
 ```
 
-Both values are required and must be different origins. Playback fails closed with a
-503 if either is missing or the request does not match `VALENCE_APP_ORIGIN`.
+Both values must be present and must name different origins.
+
+Without them, production uses the application origin inside the rewritten player frame.
+
+This branch requires no Vercel dashboard or `vercel.json` change.
+
+See `docs/MEDIA.md` for the final media design and source support.
 
 ## Architecture
 
@@ -41,6 +45,7 @@ Both values are required and must be different origins. Playback fails closed wi
 - **Health** — HTTP checks rank known endpoints. Wrapper sources stay unclassified until the browser proves decoded audio and advancing video.
 - **Playback** — provider documents run on the player origin. Rewritten JW and Clappr players use allowlisted media proxies and a 12-second failover watchdog.
 - **PWA** — the production service worker caches the shell, recent game data, and hashed assets. Streams still require a network connection.
+- **Media support** — `docs/MEDIA.md` records supported, external, and blocked source families.
 
 - **Stats** — fetched per-game from ESPN's summary API on demand when viewing the Stats tab.
 
@@ -49,7 +54,7 @@ Both values are required and must be different origins. Playback fails closed wi
 - `GET /api/games?date=YYYYMMDD` — returns games and source counts. NDJSON clients receive progressive schedule updates.
 - `POST /api/streams` — returns ranked sources. NDJSON clients receive each provider's cumulative results.
 - `GET /api/stats/{gameId}` — returns stat leaders for a specific game
-- `GET /api/player-frame?u={streamUrl}` — redirects players to the isolated origin
+- `GET /api/player-frame?u={streamUrl}` — redirects to the configured or fallback player origin
 - `GET|POST /api/embed?u={streamUrl}` — rewrites allowlisted provider documents
 - `GET /api/media?u={mediaUrl}` — proxies allowlisted playlists and media
 
