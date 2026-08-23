@@ -5,15 +5,19 @@ function commonPlayerBootstrap(): string {
   return `
   function hasPlayer(){
     try{
-      return typeof window.jwplayer==="function" && !!document.getElementById("player");
+      var hasJw=typeof window.jwplayer==="function";
+      var hasClappr=window.Clappr && typeof window.Clappr.Player==="function";
+      return !!document.getElementById("player") && (hasJw || hasClappr);
     }catch(e){ return false; }
   }
   function playerConfigured(){
     try{
-      if(document.querySelector("video")) return true;
-      var player=window.jwplayer("player");
-      var config=player && player.getConfig ? player.getConfig() : null;
-      if(config && (config.file || config.playlist)) return true;
+      if(window.__valencePlayerConfigured===true) return true;
+      if(typeof window.jwplayer==="function"){
+        var player=window.jwplayer("player");
+        var config=player && player.getConfig ? player.getConfig() : null;
+        if(config && (config.file || config.playlist)) return true;
+      }
     }catch(e){}
     return false;
   }
@@ -22,7 +26,13 @@ function commonPlayerBootstrap(): string {
       if(playerConfigured()) return true;
       var urls=window.__valenceMediaUrls || [];
       var file=window.__valenceMediaUrl || urls[0];
-      if(!file || typeof window.jwplayer!=="function") return false;
+      if(!file) return false;
+      if(window.__wasm_player && typeof window.__wasm_player.play==="function"){
+        window.__wasm_player.play();
+        window.__valencePlayerConfigured=true;
+        return true;
+      }
+      if(typeof window.jwplayer!=="function") return false;
       var player=window.jwplayer("player");
       if(!player || typeof player.setup!=="function") return false;
       player.setup({
@@ -57,7 +67,10 @@ function wasmLockBootstrap(): string {
     try{
       var module=await import("/js/wasm/lock.js");
       await module.default();
-      var resolver=module.set_stream_jw(SOURCE,SLUG,CHANNEL).catch(function(error){
+      var resolver=typeof window.jwplayer==="function"
+        ? module.set_stream_jw(SOURCE,SLUG,CHANNEL)
+        : module.set_stream(SOURCE,SLUG,CHANNEL);
+      resolver=Promise.resolve(resolver).catch(function(error){
         window.__valenceResolverError=String(error||"");
       });
       for(var i=0;i<80 && !setupResolvedPlayer();i++){

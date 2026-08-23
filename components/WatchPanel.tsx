@@ -22,6 +22,8 @@ interface Props {
   onPick: (id: string) => void;
 }
 
+const PLAYBACK_READY_TIMEOUT_MS = 12_000;
+
 function WatchPanel({
   game,
   streams,
@@ -54,8 +56,8 @@ function WatchPanel({
 
   // Latest failover state, so the message listener can subscribe once instead of
   // re-subscribing on every stream-health update.
-  const failoverRef = useRef({ streams, activeUrl: effectiveActiveUrl, failedStreams });
-  failoverRef.current = { streams, activeUrl: effectiveActiveUrl, failedStreams };
+  const failoverRef = useRef({ streams, activeUrl: effectiveActiveUrl, failedStreams, readyStreams });
+  failoverRef.current = { streams, activeUrl: effectiveActiveUrl, failedStreams, readyStreams };
 
   useEffect(() => {
     setActiveUrl(null);
@@ -92,7 +94,7 @@ function WatchPanel({
 
   useEffect(() => {
     function onMessage(event: MessageEvent) {
-      const { streams, activeUrl, failedStreams } = failoverRef.current;
+      const { streams, activeUrl, failedStreams, readyStreams } = failoverRef.current;
       const activeStream = activeUrl
         ? streams.findIndex((stream) => stream.url === activeUrl)
         : -1;
@@ -118,6 +120,7 @@ function WatchPanel({
         return;
       }
       if (data.type !== "media-error") return;
+      if (readyStreams.has(current.url)) return;
 
       const failed = new Set(failedStreams);
       failed.add(current.url);
@@ -197,6 +200,23 @@ function WatchPanel({
         : `${onlineStreams}/${checkedStreams} checked`
     : `${streams.length} available`;
 
+  useEffect(() => {
+    if (!current || currentReady) return;
+    const target = current.url;
+    const timer = setTimeout(() => {
+      const snapshot = failoverRef.current;
+      if (snapshot.activeUrl !== target || snapshot.failedStreams.has(target)) return;
+
+      const failed = new Set(snapshot.failedStreams);
+      failed.add(target);
+      setFailedStreams(failed);
+      const activeIndex = snapshot.streams.findIndex((stream) => stream.url === target);
+      const next = nextViableStream(snapshot.streams, activeIndex, failed);
+      if (next !== -1) setActiveUrl(snapshot.streams[next].url);
+    }, PLAYBACK_READY_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [current, currentReady]);
+
   return (
     <aside className="watch">
       <div className="watch-header">
@@ -232,7 +252,7 @@ function WatchPanel({
           {s === "in" && <span className="live-marker"><span className="live-dot" /> LIVE</span>}
           {s === "pre" && <span>STARTS {formatTimePT(game.startTime)}</span>}
           {s === "post" && <span>FINAL</span>}
-          {currentHealth && (
+          {(currentHealth || currentReady) && (
             <span className={`player-health ${currentReady ? "online" : currentHealth}`}>
               {currentReady ? "PLAYING" : currentHealth === "online" ? "CHECKED" : "DOWN"}
             </span>
@@ -285,7 +305,7 @@ function WatchPanel({
             >
               {st.label} <span className="q">{st.quality}</span>
               {st.language && <span className="q">· {st.language}</span>}
-              {health && (
+              {(health || readyStreams.has(st.url)) && (
                 <span className="stream-health">
                   {readyStreams.has(st.url) ? "PLAYING" : health === "online" ? "CHECKED" : "DOWN"}
                 </span>

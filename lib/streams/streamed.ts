@@ -116,6 +116,18 @@ async function fetchSourceGroups(
   return groups;
 }
 
+export function isStreamedUrlForCategory(raw: string, category: string): boolean {
+  try {
+    const url = new URL(raw);
+    if (url.hostname === "embed.st" && url.pathname.startsWith("/embed/golf/")) {
+      return category === "golf";
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export const streamed: Provider = {
   name: "streamed",
   capabilities: {
@@ -134,6 +146,7 @@ export const streamed: Provider = {
   async getStreams(game, options) {
     const event = matchEvent(await fetchTodayEvents(options), game);
     if (!event) return [];
+    const category = categoryFor(game);
 
     // Dedup sources before fetching to avoid redundant requests.
     const seen = new Set<string>();
@@ -148,7 +161,7 @@ export const streamed: Provider = {
     const out: Stream[] = [];
     for (const group of groups) {
       for (const s of group) {
-        if (!s.hd || !s.embedUrl) continue;
+        if (!s.hd || !s.embedUrl || !isStreamedUrlForCategory(s.embedUrl, category)) continue;
         out.push({ label: "", url: s.embedUrl, quality: "HD", language: s.language || "EN" });
       }
     }

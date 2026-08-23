@@ -20,6 +20,7 @@ import { autoBootstrap } from "../lib/embed-bootstrap";
 import { probeStreamHealth, rankStreamsByHealth } from "../lib/streams/health";
 import { discoverProviderStreams } from "../lib/streams";
 import { buildGameMatcher } from "../lib/streams/match";
+import { isStreamedUrlForCategory } from "../lib/streams/streamed";
 import type { Provider } from "../lib/streams/types";
 import {
   MEDIA_HOST_RULES,
@@ -122,6 +123,15 @@ async function main() {
     }).test("Seattle Storm vs Dallas Wings"),
     false,
     "short title tokens must not match inside another team name",
+  );
+  assert.equal(
+    isStreamedUrlForCategory("https://embed.st/embed/golf/541/1", "baseball"),
+    false,
+    "a golf fallback must not delay a baseball stream",
+  );
+  assert.equal(
+    isStreamedUrlForCategory("https://embed.st/embed/golf/541/1", "golf"),
+    true,
   );
   assert.equal(
     buildGameMatcher({
@@ -244,6 +254,11 @@ async function main() {
     autoBootstrap(new URL("https://embedindia.st/embed/nba/date/game")),
     /providerResolverActive=window\.__valenceResolverActive===true/,
   );
+  const clapprBootstrap = autoBootstrap(
+    new URL("https://embed.st/embed/admin/live-game/1"),
+  );
+  assert.match(clapprBootstrap, /module\.set_stream\(SOURCE,SLUG,CHANNEL\)/);
+  assert.match(clapprBootstrap, /window\.__wasm_player\.play\(\)/);
   assert.match(
     shim(
       "http://127.0.0.1:3000",
@@ -452,6 +467,11 @@ async function main() {
     embedStFamilies.map((entry) => entry.label),
     ["embedhd golf shell", "strmd admin shell", "strmd delta shell"],
     "EmbedHD-backed embed.st sources should be tried before strmd-backed shells",
+  );
+  assert.equal(
+    embedStFamilies.find((entry) => entry.label === "strmd admin shell")?.health,
+    undefined,
+    "cloud-blocked wrappers must remain playback candidates until media verifies them",
   );
 
   const windowed = await rankStreamsByHealth(

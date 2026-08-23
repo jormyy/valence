@@ -93,6 +93,14 @@ function isKnownCloudBlockedWrapper(target: URL): boolean {
     || target.hostname === "embed.streamapi.cc";
 }
 
+function requiresPlaybackHealth(rawUrl: string): boolean {
+  try {
+    return isKnownCloudBlockedWrapper(new URL(rawUrl));
+  } catch {
+    return false;
+  }
+}
+
 function abortError(): Error {
   const error = new Error("Aborted");
   error.name = "AbortError";
@@ -276,10 +284,12 @@ export async function rankStreamsByHealth(
   const checked = await mapLimit(
     streamsToCheck,
     STREAM_HEALTH_CONCURRENCY,
-    async (stream, index) => ({
-      stream: { ...stream, health: await checkHealth(stream, index) },
-      index,
-    }),
+    async (stream, index) => requiresPlaybackHealth(stream.url)
+      ? { stream, index }
+      : {
+          stream: { ...stream, health: await checkHealth(stream, index) },
+          index,
+        },
     options.signal,
   );
 
