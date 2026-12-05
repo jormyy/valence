@@ -1,7 +1,13 @@
 "use client";
 
 import { useRef, useEffect, memo } from "react";
-import { SearchIcon } from "@/components/icons";
+import { SearchIcon, CloseIcon } from "@/components/icons";
+
+const UPDATED_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
 
 interface Props {
   search: string;
@@ -10,6 +16,7 @@ interface Props {
   setDateIdx: (v: number) => void;
   dateLabels: [string, string, string];
   liveCount: number;
+  onShowLive: () => void;
   dateLoading?: boolean;
   lastUpdated?: Date | null;
   schedulePartial?: boolean;
@@ -20,6 +27,7 @@ function TopBar({
   dateIdx, setDateIdx,
   dateLabels,
   liveCount,
+  onShowLive,
   dateLoading,
   lastUpdated,
   schedulePartial,
@@ -38,9 +46,7 @@ function TopBar({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const updatedStr = lastUpdated
-    ? new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).format(lastUpdated)
-    : null;
+  const updatedStr = lastUpdated ? UPDATED_TIME_FORMAT.format(lastUpdated) : null;
 
   return (
     <header className="topbar">
@@ -53,11 +59,28 @@ function TopBar({
         <SearchIcon />
         <input
           ref={inputRef}
+          type="search"
+          enterKeyHint="search"
+          aria-label="Search teams, leagues, or players"
           placeholder="Search team, league, player…"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
-        <kbd>⌘K</kbd>
+        {search ? (
+          <button
+            type="button"
+            className="search-clear"
+            onClick={() => {
+              setSearch("");
+              inputRef.current?.focus();
+            }}
+            aria-label="Clear search"
+          >
+            <CloseIcon size={12} />
+          </button>
+        ) : (
+          <kbd>⌘K</kbd>
+        )}
       </div>
 
       <div className="date-nav">
@@ -81,10 +104,15 @@ function TopBar({
         {updatedStr && (
           <span className="updated-label">↻ {updatedStr}</span>
         )}
-        <span className="live-pill">
+        <button
+          type="button"
+          className="live-pill"
+          onClick={onShowLive}
+          aria-label={`Show ${liveCount} live games`}
+        >
           <span className="live-dot" />
           {liveCount} live
-        </span>
+        </button>
       </div>
     </header>
   );

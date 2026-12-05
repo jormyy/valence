@@ -58,10 +58,24 @@
 }
 .searchbox input {
   flex: 1;
+  min-width: 0;
   border: 0; outline: 0; background: transparent;
   color: var(--fg);
   font-size: 13px;
 }
+.searchbox input::-webkit-search-cancel-button { display: none; }
+.search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  color: var(--muted);
+  flex-shrink: 0;
+  touch-action: manipulation;
+}
+.search-clear:hover { color: var(--fg); background: var(--bg-3); }
 .searchbox kbd {
   font-family: monospace;
   font-size: 10px;
@@ -123,6 +137,12 @@
   border-radius: 999px;
   font-weight: 500;
   font-size: 11px;
+  transition: background 0.12s, border-color 0.12s;
+  touch-action: manipulation;
+}
+.live-pill:hover {
+  background: color-mix(in oklch, var(--live), transparent 76%);
+  border-color: color-mix(in oklch, var(--live), transparent 40%);
 }
 .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--live);
   box-shadow: 0 0 0 0 currentColor;

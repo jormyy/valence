@@ -46,8 +46,8 @@ export default function StatsPanel({ gameId, status }: Props) {
     return (
       <div className="stats-empty">
         {status === "pre"
-          ? "Stats will appear once the game tips off."
-          : "No stat leaders available for this game."}
+          ? "Stats appear once the game starts."
+          : "No stats available."}
       </div>
     );
   }

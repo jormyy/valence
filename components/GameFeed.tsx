@@ -15,6 +15,7 @@ interface Props {
   onPick: (id: string) => void;
   statusFilter: StatusFilter;
   search: string;
+  onResetFilters: () => void;
   leagueDisplay: LeagueDisplay[];
   leagueById: LeagueDisplayMap;
   loading: boolean;
@@ -27,6 +28,7 @@ function GameFeed({
   onPick,
   statusFilter,
   search,
+  onResetFilters,
   leagueDisplay,
   leagueById,
   loading,
@@ -37,9 +39,10 @@ function GameFeed({
     [leagueDisplay],
   );
   const visible = useMemo(() => {
+    const scoped = applyStatusFilter(games, statusFilter);
     const q = search.toLowerCase().trim();
-    return applyStatusFilter(games, statusFilter).filter((g) => {
-      if (!q) return true;
+    if (!q) return scoped;
+    return scoped.filter((g) => {
       const lg = leagueById[g.league];
       const hay = [
         g.awayTeam.name, g.awayTeam.abbreviation,
@@ -61,7 +64,7 @@ function GameFeed({
       .map(([lid, gs]) => {
         gs.sort((a, b) => {
           const diff = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
-          return diff !== 0 ? diff : new Date(a.startTime).getTime() - new Date(b.startTime).getTime();
+          return diff !== 0 ? diff : Date.parse(a.startTime) - Date.parse(b.startTime);
         });
         const live = gs.filter((x) => x.status === "in").length;
         const lg = leagueById[lid];
@@ -90,7 +93,7 @@ function GameFeed({
     if (loading) {
       return (
         <div className="game-area schedule-loading" role="status" aria-live="polite">
-          <div className="schedule-loading-title">Loading current schedule…</div>
+          <div className="schedule-loading-title">Loading games…</div>
           <div className="schedule-skeleton" aria-hidden>
             {Array.from({ length: 6 }, (_, index) => <span key={index} />)}
           </div>
@@ -99,8 +102,11 @@ function GameFeed({
     }
     return (
       <div className="empty">
-        <div className="empty-title">No games match your filters</div>
-        {search ? `No results for "${search}"` : "Try a different sport or status filter."}
+        <div className="empty-title">No matching games</div>
+        <div>{search ? `No results for "${search}".` : "Try another sport or status."}</div>
+        <button type="button" className="empty-reset" onClick={onResetFilters}>
+          Reset filters
+        </button>
       </div>
     );
   }

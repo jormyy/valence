@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import type { GameWithStreams } from "@/lib/types";
 import { formatTimePT } from "@/lib/datetime";
 import { scoreView } from "@/lib/game";
@@ -12,7 +13,7 @@ interface Props {
   onPick: (id: string) => void;
 }
 
-export default function GameCard({ game, active, onPick }: Props) {
+function GameCard({ game, active, onPick }: Props) {
   const s = game.status;
   const sv = scoreView(game);
 
@@ -66,3 +67,5 @@ function TeamBadge({ abbr }: { abbr: string }) {
     </div>
   );
 }
+
+export default memo(GameCard);

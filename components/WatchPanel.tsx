@@ -1,16 +1,17 @@
 "use client";
 
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, useRef, memo, lazy, Suspense } from "react";
 import type { GameWithStreams, Stream } from "@/lib/types";
 import type { LeagueDisplayMap } from "@/lib/registry";
 import { teamColor } from "@/lib/colors";
 import { formatTimePT } from "@/lib/datetime";
 import { scoreView } from "@/lib/game";
 import { CloseIcon, FullscreenIcon, PlayIcon } from "@/components/icons";
-import StatsPanel from "@/components/StatsPanel";
 import RelatedGames from "@/components/RelatedGames";
 import ShieldedPlayer from "@/components/ShieldedPlayer";
 import { nextViableStream } from "@/lib/stream-failover";
+
+const StatsPanel = lazy(() => import("@/components/StatsPanel"));
 
 interface Props {
   game: GameWithStreams;
@@ -169,11 +170,13 @@ function WatchPanel({
     return health === "online" || health === "offline";
   }).length;
   const playableStreams = streams.filter((stream) => streamHealthAt(stream) !== "offline").length;
-  const streamsText = checkedStreams > 0
-    ? checkedStreams === streams.length
-      ? `${onlineStreams}/${streams.length} working`
-      : `${onlineStreams}/${checkedStreams} checked`
-    : `${streams.length} available`;
+  const streamsText = streamsLoading && streams.length === 0
+    ? "Checking…"
+    : checkedStreams > 0
+      ? checkedStreams === streams.length
+        ? `${onlineStreams}/${streams.length} working`
+        : `${onlineStreams}/${checkedStreams} checked`
+      : `${streams.length} available`;
 
   return (
     <aside className="watch">
@@ -199,10 +202,12 @@ function WatchPanel({
           <div className="player-placeholder">
             <span className="big">{game.awayTeam.name} <span className="dim">vs</span> {game.homeTeam.name}</span>
             {streams.length > 0
-              ? playableStreams > 0 ? "stream embed" : "all streams down"
-              : s === "post"
-                ? "game finished — no stream"
-                : "no stream available yet"}
+              ? playableStreams > 0 ? "Loading stream…" : "All streams down"
+              : streamsLoading
+                ? "Checking streams…"
+                : s === "post"
+                  ? "Game finished"
+                  : "No streams yet"}
           </div>
         </div>
         {current && <ShieldedPlayer url={current.url} />}
@@ -231,7 +236,7 @@ function WatchPanel({
       <div className="stream-tabs">
         {streams.length === 0 && (
           <span className="stream-status">
-            {streamsLoading ? "Checking sources…" : "No sources"}
+            {streamsLoading ? "Finding streams…" : "No sources"}
           </span>
         )}
         {streams.map((st, i) => {
@@ -313,7 +318,11 @@ function WatchPanel({
             <RelatedGames current={game} allGames={allGames} onPick={onPick} leagueById={leagueById} />
           </>
         )}
-        {tab === "stats" && <StatsPanel gameId={game.id} status={s} />}
+        {tab === "stats" && (
+          <Suspense fallback={<div className="stats-empty">Loading…</div>}>
+            <StatsPanel gameId={game.id} status={s} />
+          </Suspense>
+        )}
       </div>
     </aside>
   );

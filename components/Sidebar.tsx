@@ -85,7 +85,7 @@ function Sidebar({
           <span className="rail-count">{games.length}</span>
         </button>
         <button
-          className={`rail-item ${isAllScope && statusFilter === "live" ? "active" : ""}`}
+          className={`rail-item rail-mobile-hide ${isAllScope && statusFilter === "live" ? "active" : ""}`}
           onClick={() => { setActiveSport("all"); setActiveLeague(null); setStatusFilter("live"); }}
         >
           <span className="rail-icon"><span className="live-dot" /></span>
@@ -93,7 +93,7 @@ function Sidebar({
           <span className="rail-count"><span className="live-n">{totalLive}</span></span>
         </button>
         <button
-          className={`rail-item ${isAllScope && statusFilter === "upcoming" ? "active" : ""}`}
+          className={`rail-item rail-mobile-hide ${isAllScope && statusFilter === "upcoming" ? "active" : ""}`}
           onClick={() => { setActiveSport("all"); setActiveLeague(null); setStatusFilter("upcoming"); }}
         >
           <span className="rail-icon"><BellIcon /></span>

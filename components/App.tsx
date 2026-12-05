@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from "react";
 import type { Game, GameWithStreams, Stream } from "@/lib/types";
-import { PT_TZ, dateInPT } from "@/lib/datetime";
+import { dateInPT, todayInPT } from "@/lib/datetime";
 import type { SportScope, StatusFilter } from "@/lib/scope";
 import { applyScope, statusCounts } from "@/lib/scope";
 import { useGameStreams } from "@/lib/hooks";
@@ -10,7 +10,7 @@ import TopBar from "@/components/TopBar";
 import Sidebar from "@/components/Sidebar";
 import GameFeed from "@/components/GameFeed";
 import LiveTicker from "@/components/LiveTicker";
-import WatchPanel from "@/components/WatchPanel";
+const WatchPanel = lazy(() => import("@/components/WatchPanel"));
 import type { LeagueDisplay, LeagueDisplayMap } from "@/lib/registry";
 import { readNdjson } from "@/lib/ndjson";
 import {
@@ -25,13 +25,14 @@ interface Props {
   bootstrap: GameBootstrap | null;
 }
 
+const LABEL_WEEKDAY_FORMAT = new Intl.DateTimeFormat("en-US", { weekday: "short" });
+const LABEL_MONTH_DAY_FORMAT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
 function ptCalendarDate(): { y: number; m: number; d: number } {
-  const s = new Intl.DateTimeFormat("en-CA", { timeZone: PT_TZ }).format(new Date());
-  const [y, m, d] = s.split("-").map(Number);
+  const [y, m, d] = todayInPT().split("-").map(Number);
   return { y, m, d };
 }
 
-// idx 0=yesterday, 1=today, 2=tomorrow → "YYYYMMDD" in PT
 function dateStrForIdx(idx: number): string {
   const { y, m, d } = ptCalendarDate();
   const date = new Date(y, m - 1, d + (idx - 1));
@@ -46,11 +47,51 @@ function makeDateLabels(): [string, string, string] {
   const fmt = (offset: number): string => {
     if (offset === 0) return "Today";
     const date = new Date(y, m - 1, d + offset);
-    const wd = new Intl.DateTimeFormat("en-US", { weekday: "short" }).format(date);
-    const md = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(date);
-    return `${wd} ${md}`;
+    return `${LABEL_WEEKDAY_FORMAT.format(date)} ${LABEL_MONTH_DAY_FORMAT.format(date)}`;
   };
   return [fmt(-1), fmt(0), fmt(1)];
+}
+
+function sameGame(a: GameWithStreams, b: GameWithStreams): boolean {
+  return a.id === b.id
+    && a.status === b.status
+    && a.statusDisplay === b.statusDisplay
+    && a.startTime === b.startTime
+    && a.streamCount === b.streamCount
+    && a.awayTeam.score === b.awayTeam.score
+    && a.homeTeam.score === b.homeTeam.score
+    && a.awayTeam.name === b.awayTeam.name
+    && a.homeTeam.name === b.homeTeam.name;
+}
+
+function reconcileGames(
+  prev: GameWithStreams[] | null,
+  next: GameWithStreams[],
+): GameWithStreams[] {
+  if (!prev || prev.length === 0) return next;
+  const byId = new Map<string, GameWithStreams>();
+  for (const g of prev) byId.set(g.id, g);
+  let allSame = prev.length === next.length;
+  const merged = next.map((g, i) => {
+    const existing = byId.get(g.id);
+    if (existing && sameGame(existing, g)) {
+      if (allSame && prev[i] !== existing) allSame = false;
+      return existing;
+    }
+    allSame = false;
+    return g;
+  });
+  return allSame ? prev : merged;
+}
+
+function reconcileLeagueDisplay(
+  prev: LeagueDisplay[] | null,
+  next: LeagueDisplay[],
+): LeagueDisplay[] {
+  if (prev && prev.length === next.length && prev.every((l, i) => l.id === next[i].id)) {
+    return prev;
+  }
+  return next;
 }
 
 interface GamesResponse {
@@ -120,23 +161,25 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
     function syncAutoStreams() {
       setAutoStreamsEnabled(desktopQuery.matches && !compactLandscapeQuery.matches);
     }
-    const viewportObserver = new ResizeObserver(syncAutoStreams);
     syncAutoStreams();
-    viewportObserver.observe(document.documentElement);
     desktopQuery.addEventListener("change", syncAutoStreams);
     compactLandscapeQuery.addEventListener("change", syncAutoStreams);
-    window.addEventListener("resize", syncAutoStreams, { passive: true });
     return () => {
-      viewportObserver.disconnect();
       desktopQuery.removeEventListener("change", syncAutoStreams);
       compactLandscapeQuery.removeEventListener("change", syncAutoStreams);
-      window.removeEventListener("resize", syncAutoStreams);
     };
   }, []);
 
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(id);
+    const tick = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    const id = setInterval(tick, 30_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
 
   // Labels only change when the PT calendar day rolls over, so key the memo on the PT
@@ -293,7 +336,7 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
   const games = useMemo(() => {
     let changed = false;
     const promoted = rawGames.map((g) => {
-      if (g.status !== "pre" || new Date(g.startTime).getTime() > now) return g;
+      if (g.status !== "pre" || Date.parse(g.startTime) > now) return g;
       changed = true;
       return { ...g, status: "in" as Game["status"] };
     });
@@ -331,8 +374,8 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
           hasCompleteDisplay.current = true;
           freshScheduleReceived.current = true;
         }
-        setFetchedGames(data.games);
-        setFetchedLeagueDisplay(data.leagueDisplay ?? []);
+        setFetchedGames((prev) => reconcileGames(prev, data.games));
+        setFetchedLeagueDisplay((prev) => reconcileLeagueDisplay(prev, data.leagueDisplay ?? []));
         setDateLoading(data.loading === true);
         setSchedulePartial(partial);
         setScheduleUnavailable(false);
@@ -387,12 +430,26 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
         retryTimer = setTimeout(() => void poll(attempt + 1), 2_000 * (2 ** attempt));
       }
     }
-    void poll();
-    const id = setInterval(() => void poll(), 30_000);
+    let lastPollAt = 0;
+    const runPoll = (attempt = 0) => {
+      lastPollAt = Date.now();
+      return poll(attempt);
+    };
+    void runPoll();
+    const id = setInterval(() => {
+      if (!document.hidden) void runPoll();
+    }, 30_000);
+    const onVisibility = () => {
+      if (!document.hidden && Date.now() - lastPollAt >= 30_000) {
+        void runPoll();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       inFlight?.abort();
       if (retryTimer) clearTimeout(retryTimer);
       clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [dateIdx]);
 
@@ -408,12 +465,25 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
       ?? (!activeSelection.automatic && manualGame?.id === activeGameId ? manualGame : null),
     [games, activeGameId, activeSelection.automatic, manualGame]
   );
+  const gamesRef = useRef(games);
+  gamesRef.current = games;
   const pickGame = useCallback((id: string) => {
-    const game = games.find((candidate) => candidate.id === id) ?? null;
+    const game = gamesRef.current.find((candidate) => candidate.id === id) ?? null;
     manualGameRef.current = game;
     setManualGame(game);
     setActiveSelection({ id, automatic: false, settled: true });
-  }, [games]);
+  }, []);
+  const showLiveGames = useCallback(() => {
+    setActiveSport("all");
+    setActiveLeague(null);
+    setStatusFilter("live");
+  }, []);
+  const resetFilters = useCallback(() => {
+    setSearch("");
+    setActiveSport("all");
+    setActiveLeague(null);
+    setStatusFilter("all");
+  }, []);
   const closeWatch = useCallback(() => {
     manualGameRef.current = null;
     setManualGame(null);
@@ -442,6 +512,7 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
         setDateIdx={setDateIdx}
         dateLabels={dateLabels}
         liveCount={counts.live}
+        onShowLive={showLiveGames}
         dateLoading={dateLoading}
         lastUpdated={lastUpdated}
         schedulePartial={schedulePartial}
@@ -483,6 +554,7 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
             onPick={pickGame}
             statusFilter={statusFilter}
             search={search}
+            onResetFilters={resetFilters}
             leagueDisplay={leagueDisplay}
             leagueById={leagueById}
             loading={dateLoading || (schedulePartial && games.length === 0)}
@@ -490,15 +562,17 @@ export default function App({ initialGames, initialLeagueDisplay, bootstrap }: P
           />
         </div>
         {watchVisible && watchGame && (
-          <WatchPanel
-            game={watchGame}
-            streams={activeStreams}
-            streamsLoading={activeStreamsLoading}
-            leagueById={leagueById}
-            onClose={closeWatch}
-            allGames={games}
-            onPick={pickGame}
-          />
+          <Suspense fallback={<aside className="watch" />}>
+            <WatchPanel
+              game={watchGame}
+              streams={activeStreams}
+              streamsLoading={activeStreamsLoading}
+              leagueById={leagueById}
+              onClose={closeWatch}
+              allGames={games}
+              onPick={pickGame}
+            />
+          </Suspense>
         )}
       </div>
     </div>

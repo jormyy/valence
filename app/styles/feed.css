@@ -112,7 +112,11 @@
   background: linear-gradient(90deg, var(--bg-1), var(--bg-2), var(--bg-1));
 }
 
-.league-section { margin-bottom: 18px; }
+.league-section {
+  margin-bottom: 18px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}
 .league-header {
   display: flex; align-items: center; gap: 10px;
   padding: 4px 4px 8px;
@@ -178,7 +182,11 @@
 .watch-tab:focus-visible,
 .date-nav button:focus-visible,
 .player-btn:focus-visible,
-.icon-btn:focus-visible {
+.icon-btn:focus-visible,
+.live-pill:focus-visible,
+.related-row:focus-visible,
+.search-clear:focus-visible,
+.empty-reset:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -261,3 +269,15 @@
   font-size: 13px;
 }
 .empty-title { color: var(--fg-2); margin-bottom: 4px; font-weight: 500; }
+.empty-reset {
+  margin-top: 14px;
+  padding: 7px 14px;
+  border-radius: var(--radius);
+  background: var(--bg-2);
+  border: 1px solid var(--border-2);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  touch-action: manipulation;
+}
+.empty-reset:hover { background: var(--bg-3); }
