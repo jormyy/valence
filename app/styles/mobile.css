@@ -6,7 +6,7 @@
   .topbar {
     flex-wrap: wrap;
     height: auto;
-    padding: max(8px, env(safe-area-inset-top)) 10px 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 8px max(10px, env(safe-area-inset-left));
     gap: 8px;
     min-height: 52px;
   }
@@ -17,6 +17,8 @@
     min-width: 0;
     height: 44px;
   }
+  .searchbox input { font-size: 16px; }
+  .search-clear { width: 44px; height: 44px; margin-right: -10px; }
   .searchbox kbd { display: none; }
   .date-nav { order: 10; width: 100%; }
   .date-nav button {
@@ -77,12 +79,13 @@
     width: auto;
     flex-shrink: 0;
     white-space: nowrap;
-    min-height: 46px;
+    min-height: 44px;
     padding: 8px 11px;
     border-radius: 999px;
     font-size: 12px;
     gap: 6px;
   }
+  .rail-mobile-hide { display: none; }
   .rail-count { font-size: 9.5px; }
 
   .filterbar {
@@ -110,7 +113,9 @@
     background: var(--bg-1);
   }
 
-  .game-area { padding: 10px 10px max(26px, env(safe-area-inset-bottom)); }
+  .game-area {
+    padding: 10px max(10px, env(safe-area-inset-right)) max(26px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
   .games {
     grid-template-columns: 1fr;
     border-radius: var(--radius);
@@ -138,7 +143,7 @@
   }
   .watch-header {
     min-height: 52px;
-    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
     position: sticky;
     top: 0;
     z-index: 5;
@@ -158,6 +163,8 @@
   .player-controls {
     min-height: 48px;
     padding: 8px 10px;
+  }
+  .player.fullscreen-fallback .player-controls {
     padding-top: max(8px, env(safe-area-inset-top));
   }
   .player-btn {
@@ -190,6 +197,14 @@
   }
   .info-row {
     min-height: 36px;
+  }
+  .related-row {
+    min-height: 44px;
+    padding: 8px 4px;
+  }
+  .empty-reset {
+    min-height: 44px;
+    padding: 10px 18px;
   }
 }
 

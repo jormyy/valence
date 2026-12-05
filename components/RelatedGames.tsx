@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { GameWithStreams } from "@/lib/types";
 import type { LeagueDisplayMap } from "@/lib/registry";
 
@@ -11,7 +11,7 @@ interface Props {
   leagueById: LeagueDisplayMap;
 }
 
-export default function RelatedGames({ current, allGames, onPick, leagueById }: Props) {
+function RelatedGames({ current, allGames, onPick, leagueById }: Props) {
   const related = useMemo(() => {
     const currentSport = leagueById[current.league]?.sport;
     return allGames
@@ -29,15 +29,17 @@ export default function RelatedGames({ current, allGames, onPick, leagueById }: 
     <div className="related">
       <h4>Also live</h4>
       {related.map((r) => (
-        <div className="related-row" key={r.id} onClick={() => onPick(r.id)}>
+        <button type="button" className="related-row" key={r.id} onClick={() => onPick(r.id)}>
           <span className="live-mini" />
           <span className="tag">{leagueById[r.league]?.short ?? r.league}</span>
           <span className="related-matchup">
             {r.awayTeam.abbreviation} {r.awayTeam.score} — {r.homeTeam.score} {r.homeTeam.abbreviation}
           </span>
           <span className="clk">{r.statusDisplay || ""}</span>
-        </div>
+        </button>
       ))}
     </div>
   );
 }
+
+export default memo(RelatedGames);
